@@ -217,7 +217,7 @@ export default function DashboardPage() {
     strat.machine_schedules.forEach((m) => {
       rows.push([
         m.machine_id,
-        m.machine_name,
+        `"${(m.machine_name || "").replace(/"/g, '""').replace(/[\r\n]+/g, " ")}"`,
         m.power_kw.toString(),
         m.start_time_str,
         m.end_time_str,

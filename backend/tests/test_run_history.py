@@ -193,3 +193,79 @@ def test_existing_valid_summary_remains_unchanged():
     assert resolved["baseline_peak_kw"] == 18.5
     assert resolved["optimized_peak_kw"] == 14.0
     assert resolved["deadline_violations"] == 0
+
+
+def test_overcast_run_status_success_when_cost_optimized_valid_and_baseline_violates_pmax():
+    from app.core.db import _resolve_run_verifier_passed, _resolve_run_status
+    # Baseline failed P_max due to simultaneous dispatch in low solar
+    results = {
+        "strategies": {
+            "baseline": {
+                "status": "OPTIMAL",
+                "verifier_passed": False,
+                "verifier_notes": "P_max Exceeded: Grid import 25.68 kW at slot 40 exceeds P_max 25.00 kW."
+            },
+            "cost_optimized": {
+                "status": "OPTIMAL",
+                "verifier_passed": True,
+                "verifier_notes": None,
+                "kpis": {"daily_cost_rs": 988.99, "peak_grid_demand_kw": 12.1, "deadline_violations": 0}
+            }
+        }
+    }
+    # Evaluates to True because the optimized strategy satisfied all constraints
+    passed = _resolve_run_verifier_passed(False, results)
+    assert passed is True
+    status = _resolve_run_status("INFEASIBLE", passed, results)
+    assert status == "SUCCESS"
+
+
+def test_infeasible_run_status_when_optimized_strategy_infeasible():
+    from app.core.db import _resolve_run_verifier_passed, _resolve_run_status
+    # Truly infeasible optimization problem
+    results = {
+        "strategies": {
+            "baseline": {
+                "status": "OPTIMAL",
+                "verifier_passed": True
+            },
+            "cost_optimized": {
+                "status": "INFEASIBLE",
+                "verifier_passed": False,
+                "verifier_notes": "Solver could not find a feasible schedule within deadline."
+            }
+        }
+    }
+    # Must preserve mathematical truth: do not force infeasible to pass
+    passed = _resolve_run_verifier_passed(False, results)
+    assert passed is False
+    status = _resolve_run_status("INFEASIBLE", passed, results)
+    assert status == "INFEASIBLE"
+
+
+def test_optimize_endpoint_overcast_run_records_success():
+    # Trigger an overcast optimization run
+    opt_payload = {
+        "site_id": repo.DEMO_SITE_ID,
+        "scenario": "overcast",
+        "strategies": ["baseline", "cost_optimized"]
+    }
+    opt_res = client.post("/optimize", json=opt_payload)
+    assert opt_res.status_code == 200, opt_res.text
+    resp_data = opt_res.json()
+    run_id = resp_data.get("run_id")
+    assert run_id is not None
+
+    # Cost-optimized schedule should be optimal and verified
+    cost_opt = resp_data["strategies"]["cost_optimized"]
+    assert cost_opt["status"] in ("OPTIMAL", "FEASIBLE")
+    assert cost_opt["verifier_passed"] is True
+
+    # In runs history, the optimization run must be recorded as SUCCESS
+    list_res = client.get("/runs")
+    assert list_res.status_code == 200
+    runs = list_res.json()
+    target = next((r for r in runs if r["id"] == run_id), None)
+    assert target is not None
+    assert target["status"] == "SUCCESS"
+    assert target["verifier_passed"] is True

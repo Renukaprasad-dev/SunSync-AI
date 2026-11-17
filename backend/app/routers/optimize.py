@@ -68,9 +68,9 @@ def run_optimization(payload: OptimizeEndpointPayload, request: Request = None):
 
         # Compute summary metrics for history
         baseline = response.strategies.get("baseline")
-        cost_opt = response.strategies.get("cost_optimized")
+        primary_opt = response.strategies.get("cost_optimized") or response.strategies.get("solar_aware")
         b_kpi = baseline.kpis if baseline else None
-        c_kpi = cost_opt.kpis if cost_opt else None
+        c_kpi = primary_opt.kpis if primary_opt else None
 
         b_cost = b_kpi.daily_cost_rs if b_kpi else 0.0
         c_cost = c_kpi.daily_cost_rs if c_kpi else 0.0
@@ -85,8 +85,14 @@ def run_optimization(payload: OptimizeEndpointPayload, request: Request = None):
             "deadline_violations": c_kpi.deadline_violations if c_kpi else 0
         }
 
-        verifier_passed = all(s.verifier_passed for s in response.strategies.values()) if response.strategies else True
-        status_str = "SUCCESS" if verifier_passed else "INFEASIBLE"
+        # Target optimized strategies determine run feasibility and verification.
+        # Baseline is an unoptimized reference; if it exceeds P_max or has violations,
+        # that illustrates the operational need for optimization, not solver infeasibility.
+        optimized_strategies = [s for name, s in response.strategies.items() if name != "baseline"]
+        targets = optimized_strategies if optimized_strategies else list(response.strategies.values())
+        verifier_passed = all(s.verifier_passed for s in targets) if targets else True
+        all_optimal = all(s.status in ("OPTIMAL", "FEASIBLE") for s in targets) if targets else True
+        status_str = "SUCCESS" if (verifier_passed and all_optimal) else "INFEASIBLE"
 
         visitor_id = principal.subject if principal else None
         run_record = {

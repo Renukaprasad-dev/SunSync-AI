@@ -137,6 +137,30 @@ def _resolve_run_summary(summary: Any, results: Any) -> Dict[str, Any]:
     return derived
 
 
+def _resolve_run_verifier_passed(stored_passed: Any, results: Any) -> bool:
+    """Evaluates whether the optimization run satisfied mathematical constraints.
+    Evaluates target optimized strategies (e.g. cost_optimized, solar_aware).
+    If the unoptimized baseline exceeded P_max, that highlights the baseline's flaw,
+    not solver infeasibility."""
+    if isinstance(results, dict) and "strategies" in results and isinstance(results["strategies"], dict):
+        strategies = results["strategies"]
+        optimized = [s for name, s in strategies.items() if name != "baseline" and isinstance(s, dict)]
+        if optimized:
+            return all(bool(s.get("verifier_passed", False)) for s in optimized)
+    return bool(stored_passed)
+
+
+def _resolve_run_status(stored_status: Any, verifier_passed: bool, results: Any) -> str:
+    """Ensures run status accurately reflects whether an optimized schedule was found."""
+    if isinstance(results, dict) and "strategies" in results and isinstance(results["strategies"], dict):
+        strategies = results["strategies"]
+        optimized = [s for name, s in strategies.items() if name != "baseline" and isinstance(s, dict)]
+        if optimized:
+            all_optimal_or_feasible = all(s.get("status") in ("OPTIMAL", "FEASIBLE") for s in optimized)
+            return "SUCCESS" if (verifier_passed and all_optimal_or_feasible) else "INFEASIBLE"
+    return str(stored_status) if stored_status else ("SUCCESS" if verifier_passed else "INFEASIBLE")
+
+
 class DataRepository:
     """Unified repository for SunSync AI data.
     Directly persists to Supabase (PostgreSQL REST API) when SUPABASE_URL and
@@ -954,14 +978,16 @@ class DataRepository:
 
             # Produce summary item with automatic derivation if missing
             summary = _resolve_run_summary(run.get("summary"), run.get("results"))
+            verifier_passed = _resolve_run_verifier_passed(run.get("verifier_passed", True), run.get("results"))
+            status = _resolve_run_status(run.get("status", "SUCCESS"), verifier_passed, run.get("results"))
             filtered.append({
                 "id": run.get("id"),
                 "site_id": run_site_id,
                 "scenario": run.get("scenario", "sunny"),
                 "solver_name": run.get("solver_name", "HiGHS / SciPy"),
-                "status": run.get("status", "SUCCESS"),
+                "status": status,
                 "solver_duration_ms": run.get("solver_duration_ms", 0),
-                "verifier_passed": run.get("verifier_passed", True),
+                "verifier_passed": verifier_passed,
                 "created_at": run.get("created_at", ""),
                 "summary": summary
             })
@@ -1017,6 +1043,8 @@ class DataRepository:
 
         run = dict(run)
         run["summary"] = _resolve_run_summary(run.get("summary"), run.get("results"))
+        run["verifier_passed"] = _resolve_run_verifier_passed(run.get("verifier_passed", True), run.get("results"))
+        run["status"] = _resolve_run_status(run.get("status", "SUCCESS"), run["verifier_passed"], run.get("results"))
         return run
 
     # 6. Visitor Sandbox Scoping & Lifecycle
