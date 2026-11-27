@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { CloudSun, BarChart2, ShieldCheck, Thermometer, Cloud, Activity, RefreshCw, AlertCircle } from "lucide-react";
+import React, { useState, useEffect, useCallback } from "react";
+import { CloudSun, RefreshCw, AlertCircle } from "lucide-react";
 import { getForecast } from "@/lib/api";
 import { ForecastResponse } from "@/lib/types";
 import DynamicPlot from "@/components/charts/dynamic-plotly";
@@ -15,26 +15,26 @@ export default function ForecastPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchForecastData = async (scen: string, src: "simulated" | "live" = weatherSource) => {
+  const fetchForecastData = useCallback(async (scen: string = "sunny", src: "simulated" | "live" = "simulated") => {
     setLoading(true);
     setError(null);
     try {
       const resp = await getForecast(scen, src);
       setData(resp);
-    } catch (e: any) {
-      setError(e?.message || "Failed to fetch XGBoost forecast.");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Failed to fetch XGBoost forecast.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchForecastData(scenario, weatherSource);
-  }, [scenario, weatherSource]);
+  }, [scenario, weatherSource, fetchForecastData]);
 
   const xLabels = Array.from({ length: 96 }, (_, i) => slotToTime(i));
 
-  const traces: any[] = data
+  const traces: Record<string, unknown>[] = data
     ? [
         {
           x: xLabels,
@@ -59,7 +59,7 @@ export default function ForecastPage() {
       ]
     : [];
 
-  const weatherTraces: any[] = data && data.weather
+  const weatherTraces: Record<string, unknown>[] = data && data.weather
     ? [
         {
           x: xLabels,
@@ -84,7 +84,7 @@ export default function ForecastPage() {
       ]
     : [];
 
-  const mainLayout: any = {
+  const mainLayout: Record<string, unknown> = {
     title: {
       text: "96-Interval XGBoost Industrial Solar & Load Forecast",
       font: { color: "#f1f5f9", size: 14 }
@@ -116,7 +116,7 @@ export default function ForecastPage() {
     }
   };
 
-  const weatherLayout: any = {
+  const weatherLayout: Record<string, unknown> = {
     title: {
       text: "Exogenous Open-Meteo Weather Parameters (Solar & Temperature Drivers)",
       font: { color: "#f1f5f9", size: 14 }
@@ -262,7 +262,7 @@ export default function ForecastPage() {
             </div>
           </div>
           <button
-            onClick={() => fetchForecastData(scenario)}
+            onClick={() => fetchForecastData(scenario, weatherSource)}
             className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold shadow-md inline-flex items-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />

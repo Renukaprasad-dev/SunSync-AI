@@ -1,23 +1,18 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { 
   Download, 
   RotateCw, 
-  Zap, 
   Sun, 
   Coins, 
-  CheckCircle2, 
-  Flame, 
-  Calendar,
   Layers,
-  ArrowRight,
   History,
   Printer
 } from "lucide-react";
 
 import { runOptimization, getOptimizationRun, getSiteConfig, getSolarProfile, getBaseLoad } from "@/lib/api";
-import { OptimizationResponse, StrategySchedule } from "@/lib/types";
+import { OptimizationResponse } from "@/lib/types";
 import { KPICard, DeadlineViolationsCard } from "@/components/kpi-card";
 import { LoadDispatchChart } from "@/components/charts/load-dispatch-chart";
 import { GanttScheduleChart } from "@/components/charts/gantt-chart";
@@ -25,6 +20,51 @@ import { ReasonPanel } from "@/components/reason-card";
 import { SimulationDisclaimer } from "@/components/disclaimer";
 import { PrintableReport } from "@/components/printable-report";
 import { formatRs } from "@/lib/utils";
+
+const stableSerialize = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableSerialize).join(",")}]`;
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+};
+
+const isOptimizationResponse = (value: unknown): value is OptimizationResponse => {
+  if (!value || typeof value !== "object") return false;
+  const response = value as OptimizationResponse;
+  if (!response.strategies || typeof response.strategies !== "object") return false;
+
+  const strategyEntries = Object.entries(response.strategies);
+  if (strategyEntries.length === 0) return false;
+
+  const supportedStrategies = new Set(["baseline", "solar_aware", "cost_optimized"]);
+
+  return strategyEntries.every(([name, strategy]) => {
+    if (!supportedStrategies.has(name) || !strategy || typeof strategy !== "object") return false;
+
+    // KPIs validation
+    if (!strategy.kpis || typeof strategy.kpis !== "object") return false;
+    const kpisValid = Object.values(strategy.kpis).every((n) => n === undefined || Number.isFinite(n));
+    if (!kpisValid) return false;
+
+    // Machine schedules validation
+    if (!Array.isArray(strategy.machine_schedules)) return false;
+
+    // 96-interval profile validations
+    const profiles = [
+      strategy.load_profile,
+      strategy.grid_profile,
+      strategy.solar_profile,
+      strategy.solar_used_profile
+    ];
+    return profiles.every((profile) =>
+      Array.isArray(profile) &&
+      profile.length === 96 &&
+      profile.every((n) => Number.isFinite(n))
+    );
+  });
+};
 
 export default function DashboardPage() {
   const [data, setData] = useState<OptimizationResponse | null>(null);
@@ -50,61 +90,18 @@ export default function DashboardPage() {
     try { window.localStorage.setItem("sunsync_dashboard_strategy", strat); } catch { /* Browser storage is optional. */ }
   };
 
-  const stableSerialize = (value: unknown): string => {
-    if (Array.isArray(value)) return `[${value.map(stableSerialize).join(",")}]`;
-    if (value && typeof value === "object") {
-      const record = value as Record<string, unknown>;
-      return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableSerialize(record[key])}`).join(",")}}`;
-    }
-    return JSON.stringify(value) ?? "null";
-  };
-
-  const isOptimizationResponse = (value: unknown): value is OptimizationResponse => {
-    if (!value || typeof value !== "object") return false;
-    const response = value as OptimizationResponse;
-    if (!response.strategies || typeof response.strategies !== "object") return false;
-
-    const strategyEntries = Object.entries(response.strategies);
-    if (strategyEntries.length === 0) return false;
-
-    const supportedStrategies = new Set(["baseline", "solar_aware", "cost_optimized"]);
-
-    return strategyEntries.every(([name, strategy]) => {
-      if (!supportedStrategies.has(name) || !strategy || typeof strategy !== "object") return false;
-
-      // KPIs validation
-      if (!strategy.kpis || typeof strategy.kpis !== "object") return false;
-      const kpisValid = Object.values(strategy.kpis).every((n) => n === undefined || Number.isFinite(n));
-      if (!kpisValid) return false;
-
-      // Machine schedules validation
-      if (!Array.isArray(strategy.machine_schedules)) return false;
-
-      // 96-interval profile validations
-      const profiles = [
-        strategy.load_profile,
-        strategy.grid_profile,
-        strategy.solar_profile,
-        strategy.solar_used_profile
-      ];
-      return profiles.every((profile) =>
-        Array.isArray(profile) &&
-        profile.length === 96 &&
-        profile.every((n) => Number.isFinite(n))
-      );
-    });
-  };
-
   // Cache values are scoped to the resolved site and a canonical snapshot of every solver input.
-  const fetchOptimization = async (forceRefresh: boolean = false) => {
+  const fetchOptimization = useCallback(async (forceRefresh: boolean = false) => {
     setLoading(true);
     setError(null);
     let cacheKey: string | null = null;
     let fingerprint: string | null = null;
+    let activeSiteId: string | undefined;
     try {
       try {
         const [config, solar, baseLoad] = await Promise.all([getSiteConfig(), getSolarProfile(undefined, "sunny"), getBaseLoad()]);
         const site = config.site;
+        activeSiteId = site.id;
         setSiteLabel(`${site.name}${site.location ? ` · ${site.location}` : ""}`);
         cacheKey = `sunsync_opt_v3_${encodeURIComponent(site.id)}_sunny`;
         const siteInputs = {
@@ -132,6 +129,7 @@ export default function DashboardPage() {
         // Still attempt the live optimization; an input snapshot is only needed for caching.
       }
       const resp = await runOptimization({
+        site_id: activeSiteId,
         scenario: "sunny",
         strategies: ["baseline", "solar_aware", "cost_optimized"]
       });
@@ -145,12 +143,13 @@ export default function DashboardPage() {
           // Storage is an optional performance optimization.
         }
       }
-    } catch (err: any) {
-      setError(err?.message || "Failed to load optimization schedule.");
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setError(errMsg || "Failed to load optimization schedule.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -169,12 +168,15 @@ export default function DashboardPage() {
             setIsReopened(true);
             setResultSource("history");
             const availableKeys = Object.keys(res.results.strategies || {});
-            if (!res.results.strategies[selectedStrategy] && availableKeys.length > 0) {
-              const preferred = (availableKeys.includes("cost_optimized")
-                ? "cost_optimized"
-                : availableKeys[0]) as "cost_optimized" | "solar_aware" | "baseline";
-              setSelectedStrategy(preferred);
-            }
+            setSelectedStrategy((prev) => {
+              if (res.results.strategies[prev]) return prev;
+              if (availableKeys.length > 0) {
+                return (availableKeys.includes("cost_optimized")
+                  ? "cost_optimized"
+                  : availableKeys[0]) as "cost_optimized" | "solar_aware" | "baseline";
+              }
+              return prev;
+            });
             setReopenedMeta({
               id: res.id,
               created_at: res.created_at,
@@ -182,8 +184,9 @@ export default function DashboardPage() {
               solver_name: res.solver_name
             });
           })
-          .catch((err) => {
-            setError(err?.message || "Could not load the saved optimization run.");
+          .catch((err: unknown) => {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            setError(errMsg || "Could not load the saved optimization run.");
           })
           .finally(() => {
             setLoading(false);
@@ -192,7 +195,7 @@ export default function DashboardPage() {
       }
     }
     fetchOptimization();
-  }, []);
+  }, [fetchOptimization]);
 
   const downloadCSV = () => {
     if (!data) return;
@@ -258,8 +261,9 @@ export default function DashboardPage() {
         setSelectedStrategy(preferred);
       }
       setReopenedMeta({ id: res.id, created_at: res.created_at, scenario: res.scenario, solver_name: res.solver_name });
-    } catch (err: any) {
-      setError(err?.message || "Could not load the saved optimization run.");
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setError(errMsg || "Could not load the saved optimization run.");
     } finally {
       setLoading(false);
     }
@@ -599,6 +603,7 @@ export default function DashboardPage() {
         baselineSchedules={baseStrat.machine_schedules}
         optimizedSchedules={currentStrat.machine_schedules}
         machineReasons={data.machine_reasons ?? {}}
+        recommendations={data.recommendations}
       />
 
       {/* Printable Executive Summary Report */}

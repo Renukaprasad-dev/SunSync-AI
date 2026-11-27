@@ -27,7 +27,7 @@ export function LoadDispatchChart({
   // Find peak index for annotation
   const peakSlot = gridProfile.indexOf(peakKw);
 
-  const traces: any[] = [
+  const traces: Record<string, unknown>[] = [
     {
       x: xLabels,
       y: solarProfile,
@@ -72,7 +72,7 @@ export function LoadDispatchChart({
     }
   ];
 
-  const layout: any = {
+  const layout: Record<string, unknown> = {
     title: {
       text: `${strategyName} — 24-Hour Dispatch Profile`,
       font: { color: "#f1f5f9", size: 14 }

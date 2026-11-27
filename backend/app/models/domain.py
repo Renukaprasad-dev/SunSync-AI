@@ -10,6 +10,8 @@ class Site(BaseModel):
     solar_capacity_kw: float = Field(5.0, ge=0.0, le=1000.0, description="Rooftop solar capacity in kW")
     currency: str = Field("INR", description="Currency symbol/code")
     grid_emission_factor_kg_per_kwh: float = Field(0.8200, ge=0.0, description="Grid emission factor in kg CO2/kWh")
+    owner_user_id: Optional[str] = Field(None, description="Permanent registered user owner UUID")
+    owner_session_id: Optional[str] = Field(None, description="Ephemeral visitor session subject UUID")
 
 class SiteUpdate(BaseModel):
     name: Optional[str] = None
@@ -18,6 +20,37 @@ class SiteUpdate(BaseModel):
     solar_capacity_kw: Optional[float] = Field(None, ge=0.0, le=1000.0)
     currency: Optional[str] = None
     grid_emission_factor_kg_per_kwh: Optional[float] = Field(None, ge=0.0)
+    owner_user_id: Optional[str] = None
+
+class UserRegisterRequest(BaseModel):
+    email: str = Field(..., description="User email address")
+    password: str = Field(..., min_length=8, description="Password (at least 8 characters)")
+    full_name: Optional[str] = Field(None, description="Full name or company name")
+    claim_site_id: Optional[str] = Field(None, description="Optional anonymous sandbox site UUID to claim")
+    claim_anonymous_token: Optional[str] = Field(None, description="Cryptographic proof token for anonymous sandbox site to claim")
+
+class UserLoginRequest(BaseModel):
+    email: str = Field(..., description="User email address")
+    password: str = Field(..., description="Password")
+    claim_site_id: Optional[str] = Field(None, description="Optional anonymous sandbox site UUID to claim")
+    claim_anonymous_token: Optional[str] = Field(None, description="Cryptographic proof token for anonymous sandbox site to claim")
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    full_name: Optional[str] = None
+    role: str = "authenticated"
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_at: int
+    user: UserResponse
+    claimed_site_id: Optional[str] = None
+
+class ClaimSiteRequest(BaseModel):
+    site_id: str = Field(..., description="Site UUID to claim")
+    anonymous_token: str = Field(..., description="Cryptographic bearer token proving ownership of anonymous site")
 
 class SiteConfigPayload(BaseModel):
     site: SiteUpdate
@@ -145,6 +178,7 @@ class OptimizationResponse(BaseModel):
     )
     strategies: Dict[str, StrategySchedule]
     machine_reasons: Dict[str, str] = {}
+    recommendations: List[str] = []
     infeasibility_diagnosis: Optional[str] = None
 
 class OptimizationRunSummary(BaseModel):

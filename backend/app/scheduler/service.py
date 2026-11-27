@@ -146,12 +146,13 @@ class SchedulerService:
                     verifier_notes=infeasibility_diagnosis
                 )
 
-        # 3. Generate plain-language reasons
+        # 3. Generate plain-language reasons & executive recommendations
         primary_strat = "cost_optimized" if "cost_optimized" in strategy_results else "solar_aware"
         machine_reasons = {}
+        recommendations = []
         if primary_strat in raw_schedules and raw_schedules[primary_strat]:
             machine_reasons = ReasonEngine.generate_machine_reasons(
-                baseline_schedule=raw_schedules["baseline"],
+                baseline_schedule=raw_schedules.get("baseline", {}),
                 optimized_schedule=raw_schedules[primary_strat],
                 machines=req.machines,
                 solar=solar,
@@ -165,11 +166,25 @@ class SchedulerService:
 
                 strategy_results[primary_strat].reasons = list(machine_reasons.values())
 
+            # Generate high-impact industrial recommendations
+            b_res = strategy_results.get("baseline")
+            opt_res = strategy_results.get(primary_strat)
+            if b_res and opt_res:
+                recommendations = ReasonEngine.generate_recommendations(
+                    baseline_kpis=b_res.kpis,
+                    optimized_kpis=opt_res.kpis,
+                    p_max_kw=req.p_max_grid_kw,
+                    machines=req.machines,
+                    baseline_schedule=raw_schedules.get("baseline", {}),
+                    optimized_schedule=raw_schedules[primary_strat]
+                )
+
         return OptimizationResponse(
             site_id=req.site_id,
             scenario=req.scenario,
             timestamp=datetime.now(timezone.utc).isoformat(),
             strategies=strategy_results,
             machine_reasons=machine_reasons,
+            recommendations=recommendations,
             infeasibility_diagnosis=infeasibility_diagnosis
         )

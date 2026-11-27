@@ -12,8 +12,6 @@ import {
   CloudSun, 
   Cloud,
   Layers,
-  Percent,
-  Zap,
   TrendingDown,
   ShieldCheck
 } from "lucide-react";
@@ -36,8 +34,8 @@ export default function HistoryPage() {
     try {
       const data = await getOptimizationRuns();
       setRuns(data);
-    } catch (err: any) {
-      setError(err?.message || "Failed to load optimization run history.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load optimization run history.");
     } finally {
       setLoading(false);
     }
@@ -50,10 +48,11 @@ export default function HistoryPage() {
   const handleReopen = async (runId: string) => {
     setOpeningId(runId);
     try {
-      const fullRun = await getOptimizationRun(runId);
+      await getOptimizationRun(runId);
       router.push(`/dashboard?reopened=true&runId=${encodeURIComponent(runId)}`);
-    } catch (err: any) {
-      alert(`Could not load run details: ${err?.message || "Network error"}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Network error";
+      alert(`Could not load run details: ${msg}`);
       setOpeningId(null);
     }
   };

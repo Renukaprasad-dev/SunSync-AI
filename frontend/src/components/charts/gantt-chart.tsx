@@ -3,7 +3,6 @@
 import React from "react";
 import DynamicPlot from "./dynamic-plotly";
 import { MachineScheduleResult } from "@/lib/types";
-import { slotToTime } from "@/lib/utils";
 
 interface GanttChartProps {
   baselineSchedules: MachineScheduleResult[];
@@ -26,7 +25,7 @@ export function GanttScheduleChart({
   const optStarts = optimizedSchedules.map((m) => m.start_slot * 0.25);
   const optDurations = optimizedSchedules.map((m) => (m.end_slot - m.start_slot) * 0.25);
 
-  const traces: any[] = [
+  const traces: Record<string, unknown>[] = [
     // Baseline ghost bar
     {
       y: machineNames,
@@ -67,7 +66,7 @@ export function GanttScheduleChart({
     }
   ];
 
-  const layout: any = {
+  const layout: Record<string, unknown> = {
     title: {
       text: title,
       font: { color: "#f1f5f9", size: 14 }

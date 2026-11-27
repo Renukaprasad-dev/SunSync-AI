@@ -42,3 +42,6 @@ Thumbs.db
 test-results/
 playwright-report/
 blob-report/
+
+# Supabase local development metadata
+supabase/.temp/

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { MachineScheduleResult, StrategySchedule } from "@/lib/types";
+import { StrategySchedule } from "@/lib/types";
 import { formatRs } from "@/lib/utils";
 
 interface PrintableReportProps {

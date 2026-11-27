@@ -174,7 +174,11 @@ export function TariffEditor({ tariff, onChange }: TariffEditorProps) {
     onChange(updated, error === null);
   };
 
-  const handleSlabChange = (index: number, field: keyof TariffSlab, value: any) => {
+  const handleSlabChange = <K extends keyof TariffSlab>(
+    index: number,
+    field: K,
+    value: TariffSlab[K]
+  ) => {
     const next = [...slabs];
     next[index] = { ...next[index], [field]: value };
     setSlabs(next);

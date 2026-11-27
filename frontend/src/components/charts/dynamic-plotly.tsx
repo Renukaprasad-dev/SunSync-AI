@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import React from "react";
+import type { PlotParams } from "react-plotly.js";
 
 // Dynamically import react-plotly.js with ssr: false to prevent Next.js server-side rendering errors
 const PlotComponent = dynamic(() => import("react-plotly.js"), {
@@ -16,6 +17,6 @@ const PlotComponent = dynamic(() => import("react-plotly.js"), {
   )
 });
 
-export default function DynamicPlot(props: any) {
+export default function DynamicPlot(props: PlotParams) {
   return <PlotComponent {...props} />;
 }

@@ -9,7 +9,7 @@ from app.models.domain import (
 )
 from app.core.db import repo
 from app.core.security import rate_limiter
-from app.core.auth import optional_principal
+from app.core.auth import AnonymousPrincipal, AuthenticatedUserPrincipal, optional_principal
 from app.routers.sites import authorize_site
 
 router = APIRouter(prefix="/billing", tags=["Billing Reality Check"])
@@ -17,7 +17,11 @@ router = APIRouter(prefix="/billing", tags=["Billing Reality Check"])
 @router.post("/reality-check", response_model=BillRealityCheckResponse)
 def compute_bill_reality_check(payload: BillRealityCheckRequest, request: Request = None):
     principal = optional_principal(request) if request is not None else None
-    limiter_key = principal.subject if principal else (request.client.host if request and request.client else "public")
+    limiter_key = (
+        principal.user_id if isinstance(principal, AuthenticatedUserPrincipal)
+        else (principal.subject if isinstance(principal, AnonymousPrincipal)
+        else (request.client.host if request and request.client else "public"))
+    )
     rate_limiter.check(f"bill:{limiter_key}")
 
     # Retrieve site resources

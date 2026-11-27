@@ -1,5 +1,5 @@
-import Link from "react";
-import { Sun, Zap, TrendingDown, Clock, ShieldCheck, ArrowRight, BarChart3, Sliders, CheckCircle } from "lucide-react";
+import Link from "next/link";
+import { Sun, TrendingDown, ShieldCheck, ArrowRight, Sliders, CheckCircle } from "lucide-react";
 import { SimulationDisclaimer } from "@/components/disclaimer";
 
 export default function LandingPage() {
@@ -32,20 +32,20 @@ export default function LandingPage() {
           </p>
 
           <div className="flex flex-wrap items-center gap-4 pt-2">
-            <a
+            <Link
               href="/dashboard"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 font-bold text-sm hover:from-amber-400 hover:to-amber-300 transition-all shadow-lg shadow-amber-500/20"
             >
               Try Live Demo
               <ArrowRight className="w-4 h-4" />
-            </a>
-            <a
+            </Link>
+            <Link
               href="/simulator"
               className="inline-flex items-center gap-2 px-6 py-3 rounded-lg border border-slate-700 bg-slate-800/80 text-white font-medium text-sm hover:bg-slate-700 transition-colors"
             >
               <Sliders className="w-4 h-4 text-slate-400" />
               What-If Simulator
-            </a>
+            </Link>
           </div>
         </div>
 

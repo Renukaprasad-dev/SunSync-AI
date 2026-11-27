@@ -5,12 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.models.domain import Site, SiteUpdate, Machine, Tariff, SolarProfile, SiteConfigPayload, SiteConfigResponse
 from app.core.db import SiteCreationLimitReached, repo
 from app.core.config import settings
-from app.core.auth import AnonymousPrincipal, optional_principal, require_principal
+from app.core.auth import AnonymousPrincipal, AuthenticatedUserPrincipal, Principal, optional_principal, require_principal
 
 router = APIRouter(prefix="/sites", tags=["Sites & Configuration"])
 
 
-def authorize_site(site_id: str, principal: AnonymousPrincipal | None, write: bool = False) -> Dict[str, Any]:
+def authorize_site(site_id: str, principal: Optional[Principal], write: bool = False) -> Dict[str, Any]:
     site = repo.get_site(site_id)
     if not site or site.get("id") != site_id:
         raise HTTPException(status_code=404, detail="Site not found.")
@@ -18,14 +18,24 @@ def authorize_site(site_id: str, principal: AnonymousPrincipal | None, write: bo
         if write:
             raise HTTPException(status_code=403, detail="Shared demo configuration is read-only.")
         return site
-    owner = site.get("owner_session_id")
-    if not owner or principal is None or owner != principal.subject:
-        raise HTTPException(status_code=404, detail="Site not found.")
-    return site
+
+    user_owner = site.get("owner_user_id")
+    if user_owner:
+        if not principal or not isinstance(principal, AuthenticatedUserPrincipal) or principal.user_id != user_owner:
+            raise HTTPException(status_code=404, detail="Site not found.")
+        return site
+
+    session_owner = site.get("owner_session_id")
+    if session_owner:
+        if not principal or not isinstance(principal, AnonymousPrincipal) or principal.subject != session_owner:
+            raise HTTPException(status_code=404, detail="Site not found.")
+        return site
+
+    raise HTTPException(status_code=404, detail="Site not found.")
 
 
 def public_site(site: Dict[str, Any]) -> Dict[str, Any]:
-    return {key: value for key, value in site.items() if key != "owner_session_id"}
+    return {key: value for key, value in site.items() if key not in ("owner_session_id", "owner_user_id")}
 
 def validate_full_config(payload: SiteConfigPayload) -> List[Dict[str, str]]:
     errors = []
@@ -73,24 +83,36 @@ def validate_full_config(payload: SiteConfigPayload) -> List[Dict[str, str]]:
     return errors
 
 @router.get("", response_model=List[Dict[str, Any]])
-def list_sites(principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def list_sites(principal: Optional[Principal] = Depends(optional_principal)):
     visible = []
     for site in repo.list_sites():
-        if site.get("id") == repo.DEMO_SITE_ID or (principal and site.get("owner_session_id") == principal.subject):
+        if site.get("id") == repo.DEMO_SITE_ID:
+            visible.append(public_site(site))
+        elif principal and isinstance(principal, AuthenticatedUserPrincipal) and site.get("owner_user_id") == principal.user_id:
+            visible.append(public_site(site))
+        elif principal and isinstance(principal, AnonymousPrincipal) and site.get("owner_session_id") == principal.subject and not site.get("owner_user_id"):
             visible.append(public_site(site))
     return visible
 
 @router.post("", response_model=Dict[str, Any])
-def create_site(site: Dict[str, Any], principal: AnonymousPrincipal = Depends(require_principal)):
-    if "owner_session_id" in site or "id" in site:
+def create_site(site: Dict[str, Any], principal: Principal = Depends(require_principal)):
+    if "owner_session_id" in site or "owner_user_id" in site or "id" in site:
         raise HTTPException(status_code=422, detail="Site ID and ownership are assigned by the server.")
     site_data = {key: value for key, value in site.items() if key not in {"created_at", "updated_at"}}
+    site_id = str(uuid.uuid4())
     try:
-        created = repo.create_owned_site(
-            {**site_data, "id": str(uuid.uuid4()), "owner_session_id": principal.subject},
-            owner_session_id=principal.subject,
-            max_sites=settings.SITE_CREATION_LIMIT_PER_SESSION,
-        )
+        if isinstance(principal, AuthenticatedUserPrincipal):
+            created = repo.create_owned_site(
+                {**site_data, "id": site_id, "owner_user_id": principal.user_id, "owner_session_id": None},
+                owner_user_id=principal.user_id,
+                max_sites=settings.SITE_CREATION_LIMIT_PER_SESSION,
+            )
+        else:
+            created = repo.create_owned_site(
+                {**site_data, "id": site_id, "owner_session_id": principal.subject, "owner_user_id": None},
+                owner_session_id=principal.subject,
+                max_sites=settings.SITE_CREATION_LIMIT_PER_SESSION,
+            )
     except SiteCreationLimitReached:
         raise HTTPException(
             status_code=429,
@@ -101,47 +123,49 @@ def create_site(site: Dict[str, Any], principal: AnonymousPrincipal = Depends(re
     return public_site(created)
 
 @router.get("/{site_id}", response_model=Dict[str, Any])
-def get_site(site_id: str, principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def get_site(site_id: str, principal: Optional[Principal] = Depends(optional_principal)):
     site = authorize_site(site_id, principal)
     result = public_site(site)
-    result["storage_mode"] = repo.storage_mode
-    result["durable"] = repo.is_durable
+    is_durable = repo.is_site_durable(site_id)
+    result["storage_mode"] = "fallback_memory" if (not is_durable and repo.is_supabase_enabled) else repo.storage_mode
+    result["durable"] = is_durable
     return result
 
 @router.put("/{site_id}", response_model=Dict[str, Any])
-def update_site(site_id: str, update_data: SiteUpdate, principal: AnonymousPrincipal = Depends(require_principal)):
+def update_site(site_id: str, update_data: SiteUpdate, principal: Principal = Depends(require_principal)):
     authorize_site(site_id, principal, write=True)
     data = {k: v for k, v in update_data.model_dump().items() if v is not None}
     updated = repo.update_site(site_id, data)
     if not updated:
         raise HTTPException(status_code=404, detail=f"Site {site_id} not found")
     result = public_site(updated)
-    result["storage_mode"] = repo.storage_mode
-    result["durable"] = repo.is_durable
+    is_durable = repo.is_site_durable(site_id)
+    result["storage_mode"] = "fallback_memory" if (not is_durable and repo.is_supabase_enabled) else repo.storage_mode
+    result["durable"] = is_durable
     return result
 
 @router.get("/{site_id}/machines", response_model=List[Machine])
-def get_machines(site_id: str, principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def get_machines(site_id: str, principal: Optional[Principal] = Depends(optional_principal)):
     authorize_site(site_id, principal)
     return repo.get_machines(site_id)
 
 @router.put("/{site_id}/machines", response_model=List[Machine])
-def update_machines(site_id: str, machines: List[Machine], principal: AnonymousPrincipal = Depends(require_principal)):
+def update_machines(site_id: str, machines: List[Machine], principal: Principal = Depends(require_principal)):
     authorize_site(site_id, principal, write=True)
     return repo.save_machines(site_id, machines)
 
 @router.get("/{site_id}/tariff", response_model=Tariff)
-def get_tariff(site_id: str, principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def get_tariff(site_id: str, principal: Optional[Principal] = Depends(optional_principal)):
     authorize_site(site_id, principal)
     return repo.get_tariff(site_id)
 
 @router.put("/{site_id}/tariff", response_model=Tariff)
-def update_tariff(site_id: str, tariff: Tariff, principal: AnonymousPrincipal = Depends(require_principal)):
+def update_tariff(site_id: str, tariff: Tariff, principal: Principal = Depends(require_principal)):
     authorize_site(site_id, principal, write=True)
     return repo.save_tariff(site_id, tariff)
 
 @router.get("/{site_id}/config", response_model=Dict[str, Any])
-def get_site_config_endpoint(site_id: str, principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def get_site_config_endpoint(site_id: str, principal: Optional[Principal] = Depends(optional_principal)):
     authorize_site(site_id, principal)
     config = repo.get_site_config(site_id)
     if not config:
@@ -150,7 +174,7 @@ def get_site_config_endpoint(site_id: str, principal: AnonymousPrincipal | None 
     return config
 
 @router.put("/{site_id}/config", response_model=Dict[str, Any])
-def update_site_config_endpoint(site_id: str, payload: SiteConfigPayload, principal: AnonymousPrincipal = Depends(require_principal)):
+def update_site_config_endpoint(site_id: str, payload: SiteConfigPayload, principal: Principal = Depends(require_principal)):
     authorize_site(site_id, principal, write=True)
     errors = validate_full_config(payload)
     if errors:
@@ -173,11 +197,11 @@ def update_site_config_endpoint(site_id: str, payload: SiteConfigPayload, princi
     return response
 
 @router.get("/{site_id}/solar", response_model=SolarProfile)
-def get_solar_profile(site_id: str, scenario: str = Query("sunny", pattern="^(sunny|partly_cloudy|overcast)$"), principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def get_solar_profile(site_id: str, scenario: str = Query("sunny", pattern="^(sunny|partly_cloudy|overcast)$"), principal: Optional[Principal] = Depends(optional_principal)):
     authorize_site(site_id, principal)
     return repo.get_solar_profile(site_id, scenario)
 
 @router.get("/{site_id}/base-load", response_model=List[float])
-def get_base_load(site_id: str, principal: AnonymousPrincipal | None = Depends(optional_principal)):
+def get_base_load(site_id: str, principal: Optional[Principal] = Depends(optional_principal)):
     authorize_site(site_id, principal)
     return repo.get_base_load(site_id)

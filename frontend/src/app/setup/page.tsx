@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { Cpu, Plus, Trash2, Save, RefreshCw, Check, AlertCircle, Database, AlertTriangle } from "lucide-react";
+import { Cpu, Plus, Trash2, Save, Check, AlertCircle, Database, AlertTriangle } from "lucide-react";
 import { getHealth, getSiteConfig, updateSiteConfig } from "@/lib/api";
 import { Site, Machine, Tariff } from "@/lib/types";
 import { slotToTime } from "@/lib/utils";
@@ -53,7 +53,7 @@ export default function SetupPage() {
         machines: configObj.machines,
         tariff: configObj.tariff
       }));
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Error loading setup:", err);
     } finally {
       setLoading(false);
@@ -76,13 +76,15 @@ export default function SetupPage() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [isDirty]);
 
-  const handleMachineChange = (index: number, field: keyof Machine, val: any) => {
+  const handleMachineChange = <K extends keyof Machine>(index: number, field: K, val: Machine[K]) => {
     setSaveSuccess(false);
     setValidationError(null);
     setConflictError(false);
-    const updated = [...machines];
-    (updated[index] as any)[field] = val;
-    setMachines(updated);
+    setMachines((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [field]: val };
+      return updated;
+    });
   };
 
   const handleAddMachine = () => {
@@ -170,24 +172,25 @@ export default function SetupPage() {
       }));
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (e: any) {
-      if (e?.message?.includes("409") || e?.message?.toLowerCase().includes("conflict")) {
+    } catch (e: unknown) {
+      const errMsg = e instanceof Error ? e.message : String(e);
+      if (errMsg.includes("409") || errMsg.toLowerCase().includes("conflict")) {
         setConflictError(true);
-      } else if (e?.message?.includes("422")) {
+      } else if (errMsg.includes("422")) {
         try {
-          const jsonStr = e.message.substring(e.message.indexOf("{"));
+          const jsonStr = errMsg.substring(errMsg.indexOf("{"));
           const parsed = JSON.parse(jsonStr);
-          if (parsed.errors) {
-            setFieldErrors(parsed.errors);
-            setValidationError(parsed.message || "Configuration validation failed. Check highlighted fields.");
+          if (parsed && typeof parsed === "object" && "errors" in parsed && parsed.errors) {
+            setFieldErrors(parsed.errors as Record<string, string>);
+            setValidationError((parsed as { message?: string }).message || "Configuration validation failed. Check highlighted fields.");
           } else {
-            setValidationError(e?.message || "Validation error.");
+            setValidationError(errMsg || "Validation error.");
           }
         } catch {
-          setValidationError(e?.message || "Failed to persist configuration changes.");
+          setValidationError(errMsg || "Failed to persist configuration changes.");
         }
       } else {
-        setValidationError(e?.message || "Failed to persist configuration changes.");
+        setValidationError(errMsg || "Failed to persist configuration changes.");
       }
       setSaveSuccess(false);
     } finally {

@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import List, Dict, Any, Optional
 from app.models.domain import Machine
 from app.core.config import slot_to_time_str
 
@@ -70,3 +70,70 @@ class ReasonEngine:
                 )
 
         return reasons
+
+    @staticmethod
+    def generate_recommendations(
+        baseline_kpis: Any,
+        optimized_kpis: Any,
+        p_max_kw: float,
+        machines: List[Machine],
+        baseline_schedule: Dict[str, int],
+        optimized_schedule: Dict[str, int],
+    ) -> List[str]:
+        recommendations: List[str] = []
+        if not baseline_kpis or not optimized_kpis:
+            return recommendations
+
+        def _val(obj: Any, key: str) -> float:
+            if isinstance(obj, dict):
+                return float(obj.get(key, 0.0) or 0.0)
+            return float(getattr(obj, key, 0.0) or 0.0)
+
+        b_cost = _val(baseline_kpis, "daily_cost_rs")
+        opt_cost = _val(optimized_kpis, "daily_cost_rs")
+        savings = b_cost - opt_cost
+        savings_pct = (savings / b_cost * 100.0) if b_cost > 0 else 0.0
+
+        b_peak = _val(baseline_kpis, "peak_grid_demand_kw")
+        opt_peak = _val(optimized_kpis, "peak_grid_demand_kw")
+
+        # 1. Peak Demand Management Directive
+        headroom = p_max_kw - opt_peak
+        headroom_pct = (headroom / p_max_kw * 100.0) if p_max_kw > 0 else 0.0
+        if opt_peak < b_peak - 0.1:
+            recommendations.append(
+                f"Peak Demand Optimization: Grid peak reduced from {b_peak:.1f} kW to {opt_peak:.1f} kW "
+                f"({p_max_kw:.1f} kW limit; {headroom_pct:.1f}% safety buffer). Staggered concurrent machine startups."
+            )
+        else:
+            recommendations.append(
+                f"Peak Demand Compliance: Optimized grid peak constrained to {opt_peak:.1f} kW within contractual {p_max_kw:.1f} kW threshold ({headroom_pct:.1f}% margin)."
+            )
+
+        # 2. Solar Self-Consumption Directive
+        opt_solar_used = _val(optimized_kpis, "solar_energy_used_kwh") or _val(optimized_kpis, "solar_used_kwh")
+        b_solar_used = _val(baseline_kpis, "solar_energy_used_kwh") or _val(baseline_kpis, "solar_used_kwh")
+        if opt_solar_used > b_solar_used + 0.3:
+            recommendations.append(
+                f"Solar Self-Consumption: Absorption boosted from {b_solar_used:.1f} kWh to {opt_solar_used:.1f} kWh "
+                f"(+{opt_solar_used - b_solar_used:.1f} kWh on-site utilization during midday window)."
+            )
+
+        # 3. Cost & Tariff Arbitrage Directive
+        if savings > 5:
+            recommendations.append(
+                f"Economic Arbitrage: Daily electricity expense reduced by Rs {savings:.2f} ({savings_pct:.1f}%), "
+                f"equivalent to ~Rs {savings * 26:.0f}/month in avoided peak utility billing."
+            )
+
+        # 4. Carbon Abatement
+        opt_emissions = _val(optimized_kpis, "estimated_co2_kg") or _val(optimized_kpis, "carbon_emissions_kg")
+        b_emissions = _val(baseline_kpis, "estimated_co2_kg") or _val(baseline_kpis, "carbon_emissions_kg")
+        emissions_saved = b_emissions - opt_emissions
+        if emissions_saved > 0.3:
+            recommendations.append(
+                f"Decarbonization Impact: Mitigates {emissions_saved:.1f} kg CO2/day (~{emissions_saved * 26:.0f} kg CO2/month) "
+                f"by replacing grid electricity with on-site solar generation."
+            )
+
+        return recommendations

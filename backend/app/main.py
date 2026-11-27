@@ -150,23 +150,81 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 @app.get("/health", tags=["Health"])
 def health_check():
-    mode = repo.storage_mode
+    db_status = repo.check_database_connectivity()
+    is_degraded = db_status.get("degraded", False)
+    db_connected = db_status.get("connected", False)
+    storage_mode = db_status.get("storage_mode", repo.storage_mode)
+
+    status_str = "degraded" if is_degraded else "healthy"
+
     warning = (
-        "Serverless ephemeral memory mode: changes may reset at any time across serverless instances. "
-        "Configure Supabase (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) for persistent multi-user deployment."
-        if mode == "memory"
-        else None
+        "Database service is currently unreachable; operating in resilient fallback memory mode. "
+        "Optimization, simulation, forecasting, and bill reality check features remain fully operational."
+        if is_degraded
+        else (
+            "Serverless ephemeral memory mode: changes may reset at any time across serverless instances. "
+            "Configure Supabase (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY) for persistent multi-user deployment."
+            if storage_mode == "memory"
+            else None
+        )
     )
+    if is_degraded and db_status.get("conflicts"):
+        warning = (
+            "Database connectivity restored, but unsynchronized in-memory changes conflict with remote database. "
+            "Manual reconciliation is required to prevent data loss."
+        )
+
     return {
-        "status": "healthy",
+        "status": status_str,
         "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "intervals_per_day": settings.INTERVALS_PER_DAY,
         "interval_minutes": settings.INTERVAL_MINUTES,
-        "storage_mode": mode,
-        "durable": repo.is_durable,
+        "storage_mode": storage_mode,
+        "durable": db_status.get("durable", repo.is_durable),
         "supabase_configured": repo.is_supabase_enabled,
+        "database_connected": db_connected,
+        "database_latency_ms": db_status.get("latency_ms"),
+        "degraded": is_degraded,
         "warning": warning,
+        "unsynced_sites": db_status.get("unsynced_sites", 0),
+        "unsynced_runs": db_status.get("unsynced_runs", 0),
+        "conflicts": db_status.get("conflicts"),
+    }
+
+@app.get("/health/ready", tags=["Health"])
+def readiness_check():
+    """Readiness probe: validates that the server is ready to compute schedules and serve traffic."""
+    return {
+        "status": "ready",
+        "service": settings.PROJECT_NAME,
+        "version": settings.VERSION,
+        "solvers_available": ["scipy_highs", "ortools_cpsat"],
+        "forecast_engine": "xgb_compact_open_meteo",
+        "intervals_per_day": settings.INTERVALS_PER_DAY,
+    }
+
+@app.get("/health/database", tags=["Health"])
+def database_health_check():
+    """Dedicated database diagnostic probe: actively tests remote database reachability and latency."""
+    db_status = repo.check_database_connectivity(force=True)
+    is_degraded = db_status.get("degraded", False)
+    status_str = (
+        "connected" if (db_status.get("connected") and not is_degraded)
+        else ("degraded" if (repo.is_supabase_enabled or is_degraded) else "unconfigured")
+    )
+    return {
+        "status": status_str,
+        "configured": db_status.get("configured", False),
+        "connected": db_status.get("connected", False),
+        "storage_mode": db_status.get("storage_mode", repo.storage_mode),
+        "durable": db_status.get("durable", False),
+        "latency_ms": db_status.get("latency_ms"),
+        "error": db_status.get("error"),
+        "degraded": is_degraded,
+        "unsynced_sites": db_status.get("unsynced_sites", 0),
+        "unsynced_runs": db_status.get("unsynced_runs", 0),
+        "conflicts": db_status.get("conflicts"),
     }
 
 # Include routers

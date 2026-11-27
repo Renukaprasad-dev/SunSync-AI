@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, ShieldAlert } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 
 export function SimulationDisclaimer({ className }: { className?: string }) {
   return (

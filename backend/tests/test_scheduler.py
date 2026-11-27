@@ -338,3 +338,62 @@ def test_scipy_solver_fallback():
     )
     assert kpis.deadline_violations == 0
     assert len(notes) == 0
+
+
+def test_recommendation_engine_generation():
+    from app.scheduler.reason_engine import ReasonEngine
+    from app.models.domain import StrategyKPIs, Machine
+
+    b_kpis = StrategyKPIs(
+        daily_cost_rs=1200.0,
+        peak_grid_demand_kw=24.5,
+        solar_energy_used_kwh=10.0,
+        grid_energy_imported_kwh=150.0,
+        total_factory_energy_kwh=160.0,
+        solar_self_consumption_pct=60.0,
+        solar_coverage_pct=15.0,
+        deadline_violations=0,
+        estimated_co2_kg=123.0,
+        avoided_co2_kg=8.2
+    )
+
+    opt_kpis = StrategyKPIs(
+        daily_cost_rs=980.0,
+        peak_grid_demand_kw=19.2,
+        solar_energy_used_kwh=18.5,
+        grid_energy_imported_kwh=141.5,
+        total_factory_energy_kwh=160.0,
+        solar_self_consumption_pct=92.0,
+        solar_coverage_pct=25.0,
+        deadline_violations=0,
+        estimated_co2_kg=116.0,
+        avoided_co2_kg=15.2
+    )
+
+    machines = [
+        Machine(
+            id="m1",
+            name="CNC Milling",
+            power_kw=4.0,
+            duration_intervals=16,
+            earliest_start=32,
+            latest_start=48,
+            deadline_interval=68,
+            flexible=True
+        )
+    ]
+
+    recs = ReasonEngine.generate_recommendations(
+        baseline_kpis=b_kpis,
+        optimized_kpis=opt_kpis,
+        p_max_kw=25.0,
+        machines=machines,
+        baseline_schedule={"m1": 32},
+        optimized_schedule={"m1": 44}
+    )
+
+    assert len(recs) >= 3
+    rec_text = " ".join(recs)
+    assert "Peak Demand" in rec_text
+    assert "Solar Self-Consumption" in rec_text
+    assert "Economic Arbitrage" in rec_text

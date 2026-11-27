@@ -1,23 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { 
   FileCheck, 
   RotateCw, 
   AlertTriangle, 
   CheckCircle2, 
   AlertCircle, 
-  Zap, 
-  Calendar, 
-  TrendingUp, 
-  TrendingDown, 
   Info, 
-  DollarSign, 
   Building2,
   Sparkles
 } from "lucide-react";
 
-import { checkBillReality } from "@/lib/api";
+import { checkBillReality, getSiteConfig } from "@/lib/api";
 import { BillRealityCheckResponse } from "@/lib/types";
 import { SimulationDisclaimer } from "@/components/disclaimer";
 import { formatRs } from "@/lib/utils";
@@ -32,12 +27,15 @@ export default function BillRealityCheckPage() {
   const [loading, setLoading] = useState<boolean>(false);
   const [result, setResult] = useState<BillRealityCheckResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [siteLabel, setSiteLabel] = useState<string>("Loading workspace...");
+  const [activeSiteId, setActiveSiteId] = useState<string | undefined>(undefined);
 
-  const handleRunCheck = async () => {
+  const handleRunCheck = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const resp = await checkBillReality({
+        site_id: activeSiteId,
         operating_days: operatingDays,
         real_energy_kwh: realEnergyKwh,
         real_energy_charge_rs: realEnergyChargeRs,
@@ -45,12 +43,12 @@ export default function BillRealityCheckPage() {
         real_demand_charge_rs: realDemandChargeRs
       });
       setResult(resp);
-    } catch (err: any) {
-      setError(err?.message || "Failed to calculate bill reality comparison.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to calculate bill reality comparison.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeSiteId, operatingDays, realEnergyKwh, realEnergyChargeRs, realDemandKw, realDemandChargeRs]);
 
   const handleLoadSample = () => {
     setOperatingDays(26);
@@ -61,10 +59,29 @@ export default function BillRealityCheckPage() {
     setError(null);
   };
 
-  // Initial calculation on mount
-  React.useEffect(() => {
-    handleRunCheck();
+  // Load site config to resolve active site and display site label
+  useEffect(() => {
+    let mounted = true;
+    getSiteConfig()
+      .then((cfg) => {
+        if (!mounted) return;
+        const s = cfg.site;
+        setActiveSiteId(s.id);
+        setSiteLabel(`${s.name}${s.location ? ` · ${s.location}` : ""}`);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setSiteLabel("Factory Workspace");
+      });
+    return () => {
+      mounted = false;
+    };
   }, []);
+
+  // Initial calculation on mount
+  useEffect(() => {
+    handleRunCheck();
+  }, [handleRunCheck]);
 
   return (
     <div className="space-y-6">
@@ -79,7 +96,7 @@ export default function BillRealityCheckPage() {
             Utility Bill Reality Check
           </h1>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl">
-            Compare your actual monthly electricity bill against SunSync AI's scaled baseline model to detect unmodeled auxiliary loads, motor inrushes, or shift variations.
+            Compare your actual monthly electricity bill against SunSync AI&apos;s scaled baseline model to detect unmodeled auxiliary loads, motor inrushes, or shift variations.
           </p>
         </div>
 
@@ -112,7 +129,7 @@ export default function BillRealityCheckPage() {
             <Building2 className="w-4 h-4 text-blue-400" />
             Enter Actual Utility Bill Figures (1 Month)
           </h2>
-          <span className="text-xs text-slate-400">Site: Peenya Precision Engineering</span>
+          <span className="text-xs text-slate-400">Site: {siteLabel}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">

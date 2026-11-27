@@ -1,19 +1,21 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowRight, Clock, ShieldCheck, Sparkles, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowRight, Clock, Sparkles, CheckCircle2, ChevronDown, ChevronUp } from "lucide-react";
 import { MachineScheduleResult } from "@/lib/types";
 
 interface ReasonPanelProps {
   baselineSchedules: MachineScheduleResult[];
   optimizedSchedules: MachineScheduleResult[];
   machineReasons?: Record<string, string> | null;
+  recommendations?: string[];
 }
 
 export function ReasonPanel({
   baselineSchedules = [],
   optimizedSchedules = [],
-  machineReasons = {}
+  machineReasons = {},
+  recommendations = []
 }: ReasonPanelProps) {
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
   const safeReasons = machineReasons ?? {};
@@ -25,7 +27,7 @@ export function ReasonPanel({
   }).length;
 
   return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-5 shadow-lg transition-all">
+    <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-5 shadow-lg transition-all space-y-4">
       <div 
         className="flex items-center justify-between cursor-pointer select-none pb-2"
         onClick={() => setIsExpanded(!isExpanded)}
@@ -68,6 +70,24 @@ export function ReasonPanel({
           </button>
         </div>
       </div>
+
+      {/* Executive Energy Savings Recommendations */}
+      {recommendations && recommendations.length > 0 && (
+        <div className="bg-amber-950/20 border border-amber-500/20 rounded-lg p-3.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400 uppercase tracking-wider">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Executive Operational Directives</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {recommendations.map((rec, idx) => (
+              <div key={idx} className="text-xs text-amber-200/90 bg-slate-950/40 p-2 rounded border border-amber-500/10 flex items-start gap-2">
+                <span className="text-amber-400 font-bold mt-0.5">•</span>
+                <span>{rec}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isExpanded && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4 pt-4 border-t border-slate-800">

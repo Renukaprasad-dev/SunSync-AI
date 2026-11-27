@@ -3,17 +3,18 @@
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Sun, Zap, Sliders, LineChart, Cpu, CloudSun, History, FileCheck, RefreshCw, Menu, X } from "lucide-react";
-import { getHealth, API_BASE_URL } from "@/lib/api";
+import { Sun, Zap, Sliders, LineChart, Cpu, CloudSun, History, FileCheck, RefreshCw, Menu, X, User } from "lucide-react";
+import { getHealth, getStoredUserSession, UserSession, API_BASE_URL } from "@/lib/api";
 import { HealthResponse } from "@/lib/types";
 
 export function Navbar() {
   const pathname = usePathname();
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthStatus, setHealthStatus] = useState<"checking" | "connected" | "ephemeral" | "offline">("checking");
+  const [healthStatus, setHealthStatus] = useState<"checking" | "connected" | "degraded" | "ephemeral" | "offline">("checking");
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [sessionRestarted, setSessionRestarted] = useState(false);
+  const [userSession, setUserSessionState] = useState<UserSession | null>(null);
 
   // Close mobile drawer on route navigation
   useEffect(() => {
@@ -26,12 +27,23 @@ export function Navbar() {
     return () => window.removeEventListener("sunsync-session-restarted", onSessionRestarted);
   }, []);
 
+  useEffect(() => {
+    const syncSession = () => {
+      setUserSessionState(getStoredUserSession());
+    };
+    syncSession();
+    window.addEventListener("sunsync-auth-changed", syncSession);
+    return () => window.removeEventListener("sunsync-auth-changed", syncSession);
+  }, []);
+
   const checkHealth = useCallback(async () => {
     setIsRefreshing(true);
     try {
       const data = await getHealth();
       setHealth(data);
-      if (data.storage_mode === "memory") {
+      if (data.status === "degraded" || data.degraded) {
+        setHealthStatus("degraded");
+      } else if (data.storage_mode === "memory") {
         setHealthStatus("ephemeral");
       } else {
         setHealthStatus("connected");
@@ -67,6 +79,12 @@ export function Navbar() {
         <div role="status" className="bg-amber-950/80 border-b border-amber-700/50 px-4 py-2 text-center text-xs text-amber-200">
           Your anonymous session expired. A new private workspace was started; the previous workspace is not linked to it.
           <button className="ml-2 underline" onClick={() => setSessionRestarted(false)}>Dismiss</button>
+        </div>
+      )}
+      {healthStatus === "degraded" && (
+        <div role="status" className="bg-amber-950/70 border-b border-amber-800/40 px-4 py-1.5 text-center text-xs text-amber-300 flex items-center justify-center gap-2">
+          <span>⚠️</span>
+          <span>Database unavailable — SunSync AI is temporarily using in-memory storage. Changes made now are not permanently saved and may be lost if the backend restarts. Avoid entering important production data until the database connection is restored.</span>
         </div>
       )}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -110,6 +128,8 @@ export function Navbar() {
             title={
               healthStatus === "connected"
                 ? `Backend Online (${health?.storage_mode}, durable) at ${API_BASE_URL} - Click to refresh`
+                : healthStatus === "degraded"
+                ? `Backend Degraded (Supabase unreachable, operating in temporary, non-durable memory storage) at ${API_BASE_URL} - Click to refresh`
                 : healthStatus === "ephemeral"
                 ? `Backend Online (${health?.storage_mode}, ephemeral memory) at ${API_BASE_URL} - Click to refresh`
                 : healthStatus === "offline"
@@ -119,6 +139,8 @@ export function Navbar() {
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
               healthStatus === "connected"
                 ? "bg-emerald-950/60 border-emerald-700/60 text-emerald-400 hover:bg-emerald-900/60"
+                : healthStatus === "degraded"
+                ? "bg-amber-950/60 border-amber-600/60 text-amber-300 hover:bg-amber-900/60"
                 : healthStatus === "ephemeral"
                 ? "bg-amber-950/60 border-amber-700/60 text-amber-400 hover:bg-amber-900/60"
                 : healthStatus === "offline"
@@ -130,6 +152,8 @@ export function Navbar() {
               className={`w-2 h-2 rounded-full ${
                 healthStatus === "connected"
                   ? "bg-emerald-400 animate-pulse"
+                  : healthStatus === "degraded"
+                  ? "bg-amber-400 animate-pulse"
                   : healthStatus === "ephemeral"
                   ? "bg-amber-400"
                   : healthStatus === "offline"
@@ -140,6 +164,8 @@ export function Navbar() {
             <span className="hidden sm:inline">
               {healthStatus === "connected"
                 ? `API: ${health?.storage_mode || "online"}`
+                : healthStatus === "degraded"
+                ? "API: degraded (fallback)"
                 : healthStatus === "ephemeral"
                 ? "API: memory"
                 : healthStatus === "offline"
@@ -148,6 +174,31 @@ export function Navbar() {
             </span>
             <RefreshCw className={`w-3 h-3 ml-0.5 ${isRefreshing ? "animate-spin" : "opacity-60"}`} />
           </button>
+
+          {/* Authentication Status / Sign In */}
+          {userSession ? (
+            <div
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs"
+              title={`Logged in as ${userSession.user.email}`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span className="text-slate-300 font-medium max-w-[120px] truncate">
+                {userSession.user.full_name || userSession.user.email}
+              </span>
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-md border transition-colors ${
+                pathname === "/login" || pathname === "/register"
+                  ? "bg-amber-400/15 border-amber-400/40 text-amber-300"
+                  : "bg-slate-900/80 border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800/80"
+              }`}
+            >
+              <User className="w-3.5 h-3.5 text-amber-400" />
+              <span>Sign In</span>
+            </Link>
+          )}
 
           <Link
             href="/dashboard"
@@ -201,6 +252,38 @@ export function Navbar() {
               </Link>
             );
           })}
+
+          {/* Mobile Auth Button */}
+          <div className="pt-2">
+            {userSession ? (
+              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span className="text-slate-200 font-medium truncate" title={userSession.user.email}>
+                    {userSession.user.full_name || userSession.user.email}
+                  </span>
+                </div>
+                <span className="text-[10px] text-emerald-400 uppercase font-bold tracking-wider">Account Active</span>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  pathname === "/login" || pathname === "/register"
+                    ? "bg-amber-400/15 border border-amber-400/40 text-amber-300"
+                    : "text-slate-300 hover:text-white hover:bg-slate-800/60"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <User className="w-4 h-4 text-amber-400" />
+                  <span>Sign In / Register</span>
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                  Account
+                </span>
+              </Link>
+            )}
+          </div>
 
           <div className="pt-3 border-t border-slate-800/80">
             <Link

@@ -16,7 +16,7 @@ from app.models.domain import (
 )
 from app.core.db import repo
 from app.core.security import rate_limiter
-from app.core.auth import AnonymousPrincipal, optional_principal
+from app.core.auth import AnonymousPrincipal, AuthenticatedUserPrincipal, optional_principal
 from app.routers.sites import authorize_site
 from app.scheduler.service import SchedulerService
 
@@ -38,7 +38,11 @@ def run_optimization(payload: OptimizeEndpointPayload, request: Request = None):
     principal = optional_principal(request) if request is not None else None
     site_id = payload.site_id
     site = authorize_site(site_id, principal)
-    limiter_key = principal.subject if principal else (request.client.host if request and request.client else "public")
+    limiter_key = (
+        principal.user_id if isinstance(principal, AuthenticatedUserPrincipal)
+        else (principal.subject if isinstance(principal, AnonymousPrincipal)
+        else (request.client.host if request and request.client else "public"))
+    )
     rate_limiter.check(f"opt:{limiter_key}")
 
     # Use supplied objects or retrieve site defaults
@@ -94,11 +98,13 @@ def run_optimization(payload: OptimizeEndpointPayload, request: Request = None):
         all_optimal = all(s.status in ("OPTIMAL", "FEASIBLE") for s in targets) if targets else True
         status_str = "SUCCESS" if (verifier_passed and all_optimal) else "INFEASIBLE"
 
-        visitor_id = principal.subject if principal else None
+        visitor_id = principal.subject if isinstance(principal, AnonymousPrincipal) else None
+        user_id = principal.user_id if isinstance(principal, AuthenticatedUserPrincipal) else None
         run_record = {
             "id": run_id,
             "site_id": site_id,
             "visitor_id": visitor_id,
+            "user_id": user_id,
             "scenario": payload.scenario,
             "solver_name": "HiGHS / SciPy" if "scipy" in str(getattr(scheduler_service, "solver_type", "")).lower() else "OR-Tools CBC/SCIP",
             "status": status_str,
@@ -127,17 +133,19 @@ def run_optimization(payload: OptimizeEndpointPayload, request: Request = None):
 @router.get("/optimization/runs", response_model=List[OptimizationRunSummary])
 def list_runs(site_id: Optional[str] = None, request: Request = None):
     principal = optional_principal(request) if request is not None else None
-    visitor_id = principal.subject if principal else None
+    visitor_id = principal.subject if isinstance(principal, AnonymousPrincipal) else None
+    user_id = principal.user_id if isinstance(principal, AuthenticatedUserPrincipal) else None
     if site_id:
         authorize_site(site_id, principal)
-    return repo.list_optimization_runs(site_id=site_id, visitor_id=visitor_id)
+    return repo.list_optimization_runs(site_id=site_id, visitor_id=visitor_id, user_id=user_id)
 
 @router.get("/runs/{run_id}", response_model=OptimizationRunDetail)
 @router.get("/optimization/runs/{run_id}", response_model=OptimizationRunDetail)
 def get_run(run_id: str, request: Request = None):
     principal = optional_principal(request) if request is not None else None
-    visitor_id = principal.subject if principal else None
-    run = repo.get_optimization_run(run_id=run_id, visitor_id=visitor_id)
+    visitor_id = principal.subject if isinstance(principal, AnonymousPrincipal) else None
+    user_id = principal.user_id if isinstance(principal, AuthenticatedUserPrincipal) else None
+    run = repo.get_optimization_run(run_id=run_id, visitor_id=visitor_id, user_id=user_id)
     if not run:
         raise HTTPException(status_code=404, detail=f"Optimization run {run_id} not found.")
     authorize_site(run["site_id"], principal)

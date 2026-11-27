@@ -19,6 +19,10 @@ export interface HealthResponse {
   storage_mode: string;
   durable: boolean;
   supabase_configured: boolean;
+  database_connected?: boolean;
+  database_latency_ms?: number | null;
+  degraded?: boolean;
+  warning?: string | null;
 }
 
 export interface SiteUpdate {
@@ -127,6 +131,7 @@ export interface OptimizationResponse {
     [key: string]: StrategySchedule | undefined;
   };
   machine_reasons: Record<string, string>;
+  recommendations?: string[];
   infeasibility_diagnosis?: string;
 }
 
@@ -150,7 +155,7 @@ export interface OptimizationRunSummary {
 }
 
 export interface OptimizationRunDetail extends OptimizationRunSummary {
-  inputs: Record<string, any>;
+  inputs: Record<string, unknown>;
   results: OptimizationResponse;
 }
 
@@ -200,3 +205,54 @@ export interface ForecastResponse {
     load_rmse_kw: number;
   };
 }
+
+export interface UserResponse {
+  id: string;
+  email: string;
+  full_name?: string | null;
+  role: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_at: number;
+  user: UserResponse;
+  claimed_site_id?: string | null;
+}
+
+export interface UserRegisterRequest {
+  email: string;
+  password: string;
+  full_name?: string;
+  claim_site_id?: string;
+  claim_anonymous_token?: string;
+}
+
+export interface UserLoginRequest {
+  email: string;
+  password: string;
+  claim_site_id?: string;
+  claim_anonymous_token?: string;
+}
+
+export interface ClaimSiteRequest {
+  site_id: string;
+  anonymous_token: string;
+}
+
+export interface UserSession {
+  access_token: string;
+  token_type: string;
+  expires_at: number;
+  user: UserResponse;
+  claimed_site_id?: string | null;
+}
+
+export interface AnonymousSession {
+  access_token: string;
+  token_type: "bearer";
+  expires_at: number;
+  site_id: string;
+}
+

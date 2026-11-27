@@ -6,17 +6,10 @@ import {
   Sun, 
   CloudRain, 
   RotateCw, 
-  CheckCircle2, 
-  TrendingDown, 
-  Zap, 
   Coins, 
   Sliders, 
-  Clock, 
   Undo2, 
-  AlertCircle, 
-  Layers, 
-  DollarSign, 
-  ShieldCheck 
+  AlertCircle
 } from "lucide-react";
 
 import { runSimulation, getSiteConfig } from "@/lib/api";
@@ -71,7 +64,7 @@ export default function SimulatorPage() {
     setError(null);
     try {
       const activeTariff = customTariff || tariff;
-      let effectiveTariff = activeTariff ? { ...activeTariff } : undefined;
+      const effectiveTariff = activeTariff ? { ...activeTariff } : undefined;
       if (effectiveTariff && multiplier !== 1.0) {
         effectiveTariff.rates = effectiveTariff.rates.map((r) => roundToTwo(r * multiplier));
       }
@@ -83,8 +76,8 @@ export default function SimulatorPage() {
         p_max_grid_kw: customPMax !== undefined ? customPMax : pMax
       });
       setData(resp);
-    } catch (e: any) {
-      setError(e?.message || "What-If simulation run failed.");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "What-If simulation run failed.");
     } finally {
       setLoading(false);
     }
@@ -92,9 +85,9 @@ export default function SimulatorPage() {
 
   useEffect(() => {
     executeSimulation(scenario, undefined, undefined, undefined, rateMultiplier);
-  }, [scenario]);
+  }, [scenario, rateMultiplier, executeSimulation]);
 
-  const handleMachineChange = (idx: number, field: keyof Machine, value: any) => {
+  const handleMachineChange = <K extends keyof Machine>(idx: number, field: K, value: Machine[K]) => {
     setMachines((prev) => {
       const next = [...prev];
       next[idx] = { ...next[idx], [field]: value };
@@ -514,6 +507,7 @@ export default function SimulatorPage() {
             baselineSchedules={baseStrat.machine_schedules}
             optimizedSchedules={optStrat.machine_schedules}
             machineReasons={data.machine_reasons}
+            recommendations={data.recommendations}
           />
         </div>
       ) : null}
