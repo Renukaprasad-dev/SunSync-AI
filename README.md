@@ -11,7 +11,6 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-sunsync--frontend.vercel.app-F59E0B?style=for-the-badge&logo=vercel&logoColor=white)](https://sunsync-frontend.vercel.app)
 [![FastAPI Backend](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://sunsync-backend.vercel.app/health)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15.5.29-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
 <br />
 
@@ -65,7 +64,7 @@
 - [Database Migrations & Concurrency](#database-migrations--atomic-concurrency)
 - [Test Suite & Verification Results](#test-suite--verification-results)
 - [Product Roadmap](#product-roadmap)
-- [License & Authors](#license--authors)
+- [Project Maintainer](#project-maintainer)
 
 ---
 
@@ -688,13 +687,13 @@ npm run build
 
 ---
 
-## License & Authors
-
-SunSync AI is developed and maintained as an open-source industrial sustainability platform under the **MIT License**.
+## Project Maintainer
 
 - **Lead Engineer:** [Renukaprasad H S](https://github.com/Renukaprasad-dev)
 - **Repository:** [https://github.com/Renukaprasad-dev/SunSync-AI](https://github.com/Renukaprasad-dev/SunSync-AI)
 - **Production Web Application:** [https://sunsync-frontend.vercel.app](https://sunsync-frontend.vercel.app)
+
+**License status:** No license has been specified for this repository yet. Until a license is added, do not assume that the code is available for reuse, modification, or redistribution.
 
 <br />
 
